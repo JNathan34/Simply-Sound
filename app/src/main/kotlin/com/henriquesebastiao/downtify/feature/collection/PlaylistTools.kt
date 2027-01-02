@@ -129,7 +129,7 @@ private fun Option(icon: Int, label: String, click: () -> Unit) {
 @Composable
 internal fun PlaylistSheets(
     state: CollectionUiState, tools: PlaylistTools, inJam: Boolean,
-    jam: () -> Unit, download: () -> Unit,
+    jam: () -> Unit, download: () -> Unit, togglePause: () -> Unit = {},
 ) {
     val list = state.playlist ?: return
     val panel = tools.panel ?: return
@@ -155,6 +155,14 @@ internal fun PlaylistSheets(
                     Column {
                         if (info?.mine == true) Option(DowntifyIcons.Playlist, "Edit playlist") {
                             tools.open(PlaylistPanel.Edit, list.name)
+                        }
+                        if (state.offline.canTogglePause) {
+                            val paused = state.offline.paused
+                            Option(if (paused) DowntifyIcons.Play else DowntifyIcons.Pause,
+                                stringResource(if (paused) R.string.download_resume else R.string.download_pause)) {
+                                tools.close()
+                                togglePause()
+                            }
                         }
                         if (state.tracks.isNotEmpty() || state.offline.kept) {
                             Option(DowntifyIcons.Downloads, if (state.offline.kept) "Remove download" else "Download") {

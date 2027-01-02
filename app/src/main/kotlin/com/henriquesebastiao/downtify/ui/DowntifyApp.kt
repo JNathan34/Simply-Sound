@@ -1,5 +1,10 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.henriquesebastiao.downtify.ui
 
+import com.henriquesebastiao.downtify.feature.player.VehicleModeHost
+import com.henriquesebastiao.downtify.ui.navigation.pageIn
+import com.henriquesebastiao.downtify.ui.navigation.pageOut
 import com.henriquesebastiao.downtify.ui.navigation.CoverMotionHost
 import com.henriquesebastiao.downtify.ui.navigation.coverPage
 import com.henriquesebastiao.downtify.feature.share.*
@@ -324,6 +329,11 @@ private fun MainShell(main: MainViewModel) {
             }
         }
     }
+    VehicleModeHost(
+        enabled = settings?.vehicleMode == true,
+        landscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE,
+        player = player,
+    )
 }
 
 @Composable
@@ -344,7 +354,15 @@ private fun AppNavHost(
     val toAlbum: (String) -> Unit = { navController.navigate(AlbumRoute(it)) }
     val toArtist: (String) -> Unit = { navController.navigate(ArtistDestination(it)) }
     val toPlaylist: (String) -> Unit = { navController.navigate(PlaylistRoute(it)) }
-    NavHost(navController = navController, startDestination = HomeDestination) {
+    val motion = MaterialTheme.motionScheme
+    NavHost(
+        navController = navController,
+        startDestination = HomeDestination,
+        enterTransition = { motion.pageIn() },
+        exitTransition = { motion.pageOut() },
+        popEnterTransition = { motion.pageIn(back = true) },
+        popExitTransition = { motion.pageOut(back = true) },
+    ) {
         homePage(navController) {
             HomeRoute(
                 onOpenMenu = onOpenMenu,
@@ -700,8 +718,8 @@ private fun NowPlayingOverlay(
     // The queue unfolds over Now Playing from its queue button, as in Spotify.
     AnimatedVisibility(
         visible = open && queueOpen,
-        enter = slideInVertically { it },
-        exit = slideOutVertically { it },
+        enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+        exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
     ) {
         QueueScreen(
             state = state,
@@ -719,8 +737,8 @@ private fun NowPlayingOverlay(
     // The lyrics, too, rise over Now Playing from its lyrics button.
     AnimatedVisibility(
         visible = open && lyricsOpen,
-        enter = slideInVertically { it },
-        exit = slideOutVertically { it },
+        enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+        exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
     ) {
         LyricsScreen(
             lyrics = currentLyrics,

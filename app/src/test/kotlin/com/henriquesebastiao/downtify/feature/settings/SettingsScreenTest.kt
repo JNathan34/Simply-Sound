@@ -183,6 +183,30 @@ class SettingsScreenTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-mdpi", sdk = [34])
+    fun vehicleModeIsOptionalInAppearance() {
+        val prefs = mutableStateOf(UserSettings(theme = ThemeMode.Dark))
+        compose.setContent {
+            SoundTheme(prefs.value) {
+                SettingsScreen(SettingsUiState(settings = prefs.value), SettingsActions(
+                    onVehicleMode = { prefs.value = prefs.value.copy(vehicleMode = it) },
+                ))
+            }
+        }
+        compose.onNodeWithText("Appearance").performScrollTo().performClick()
+        val toggle = compose.onNodeWithText("Vehicle mode").performScrollTo().assertIsOff()
+        toggle.performClick().assertIsOn()
+        System.getenv("SOUND_PREVIEWS")?.let { dir ->
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            java.io.File(dir, "appearance.png").outputStream().use {
+                image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        toggle.performClick().assertIsOff()
+    }
+
+    @Test
     fun pureBlackIsASwitch() {
         var value: Boolean? = null
         show(actions = SettingsActions(onAmoled = { value = it }))

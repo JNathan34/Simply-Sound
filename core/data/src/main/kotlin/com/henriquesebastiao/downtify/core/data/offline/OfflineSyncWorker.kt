@@ -69,15 +69,17 @@ class OfflineSyncWorker @AssistedInject constructor(
                     delay(1000)
                     val transfer = meter.sample(SystemClock.elapsedRealtime())
                     offline.liveTransfer.value = transfer
-                    val left = offline.state.value?.plan?.toDownload?.size ?: total
+                    val left = offline.state.value?.downloadIds?.size ?: total
                     if (foreground) foreground = promote(notification(maxOf(total, left), left, transfer.speed))
                 }
             }
+            offline.workerRunning.value = true
             try {
                 downloadQueue(meter)
             } finally {
                 ticker.cancel()
                 offline.liveTransfer.value = null
+                offline.workerRunning.value = false
             }
         }
     }
@@ -92,6 +94,7 @@ class OfflineSyncWorker @AssistedInject constructor(
                     handled += step.trackId
                     consecutiveFailures = 0
                 }
+                OfflineRepository.Step.Recheck -> continue
                 OfflineRepository.Step.Done -> break
                 OfflineRepository.Step.OutOfSpace -> return Result.success()
                 is OfflineRepository.Step.Retry -> {

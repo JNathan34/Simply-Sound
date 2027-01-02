@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -74,6 +75,17 @@ data class OfflineState(
     val namespace: String = "",
     val protectedFiles: Set<String> = emptySet(),
 ) {
+    // Pausing changes eligibility only. Keep the full storage plan, including partial files.
+    val downloadIds: Set<String> = run {
+        val pending = plan.toDownload.mapTo(linkedSetOf()) { it.id }
+        if (collections.any { it.collection.paused }) {
+            val active = collections.asSequence().filterNot { it.collection.paused }
+                .flatMap { it.tracks }.mapTo(mutableSetOf()) { it.id }
+            pending.retainAll(active)
+        }
+        pending
+    }
+
     val usedBytes: Long get() = files.values.sumOf { it.bytes }
 
     fun isKept(type: PlaybackContextType, refId: String): Boolean {
@@ -86,6 +98,15 @@ data class OfflineState(
         return collections.firstOrNull { it.collection.key == key }
     }
 }
+
+internal suspend fun Flow<OfflineState?>.whileEligible(
+    namespace: String,
+    id: String,
+    download: suspend () -> TrackDownloader.Result,
+): TrackDownloader.Result? = map { it?.namespace == namespace && id in it.downloadIds }
+    .distinctUntilChanged()
+    .mapLatest { active -> if (active) download() else null }
+    .first()
 
 data class DownloadProgress(val trackId: String, val bytes: Long, val total: Long)
 
@@ -138,13 +159,14 @@ class OfflineRepository @Inject constructor(
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     private val initializedStorage = kotlinx.coroutines.CompletableDeferred<Boolean>()
+    internal val workerRunning = MutableStateFlow(false)
     internal val liveTransfer = MutableStateFlow<OfflineTransfer?>(null)
     val transfer: StateFlow<OfflineTransfer?> = liveTransfer.asStateFlow()
 
     internal suspend fun pending(): Int? = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
         if (!initializedStorage.await()) return@withTimeoutOrNull null
         val prefix = namespace() ?: return@withTimeoutOrNull 0
-        state.filterNotNull().first { it.namespace == prefix }.plan.toDownload.size
+        state.filterNotNull().first { it.namespace == prefix }.downloadIds.size
     }
 
     private val mutableProgress = MutableStateFlow<DownloadProgress?>(null)
@@ -191,7 +213,15 @@ class OfflineRepository @Inject constructor(
             }
             dropInvalidFiles()
             initializedStorage.complete(true)
-            state.filterNotNull().collect { reconcileSafely(it) }
+            // Avoid walking the entire media tree and rewriting every playlist after every song.
+            combine(state, workerRunning) { current, running -> current to running }.collect { (current, running) ->
+                if (current == null || current.namespace != namespace()) return@collect
+                if (running && current.plan.toDelete.isEmpty()) {
+                    schedule(current.downloadIds, current.wifiOnly)
+                } else {
+                    reconcileSafely(current)
+                }
+            }
         }
     }
 
@@ -212,6 +242,11 @@ class OfflineRepository @Inject constructor(
         } else {
             dao.deleteCollection(key)
         }
+    }
+
+    suspend fun setPaused(type: PlaybackContextType, refId: String, paused: Boolean) {
+        val key = (namespace() ?: return) + OfflineCollection.keyOf(type, refId)
+        dao.setPaused(key, paused)
     }
 
     suspend fun removeAll() {
@@ -241,7 +276,7 @@ class OfflineRepository @Inject constructor(
             if (previous != null && previous != treeUri) releaseDirectoryPermission(previous)
             scheduledIds = emptySet()
             scheduledWifiOnly = null
-            state.value?.let { schedule(it.plan.toDownload.mapTo(mutableSetOf()) { track -> track.id }, it.wifiOnly) }
+            state.value?.let { schedule(it.downloadIds, it.wifiOnly) }
             mutableLocationChange.value = OfflineLocationChange.Idle
             true
         } catch (error: CancellationException) {
@@ -272,18 +307,25 @@ class OfflineRepository @Inject constructor(
 
     internal suspend fun downloadNext(handled: Set<String>, meter: TransferMeter): Step {
         val prefix = namespace() ?: return Step.Done
-        val plan = state.value?.takeIf { it.namespace == prefix }?.plan ?: return Step.Done
-        val track = plan.toDownload.firstOrNull { it.id !in handled } ?: return Step.Done
+        val current = state.value?.takeIf { it.namespace == prefix } ?: return Step.Done
+        val track = current.plan.toDownload.firstOrNull { it.id in current.downloadIds && it.id !in handled }
+            ?: return Step.Done
         val session = sessions.current ?: return Step.Done
-        if (storage.freeBytes() < track.size + FREE_SPACE_MARGIN) return Step.OutOfSpace
         val part = storage.part(track.id)
+        val existing = part.length()
+        val remaining = if (existing > 0 && existing < track.size) track.size - existing else track.size
+        if (storage.freeBytes() < remaining + FREE_SPACE_MARGIN) return Step.OutOfSpace
         val url = ServerUrls.stream(session.baseUrl, track.id, StreamQuality.Original)
         meter.trackId = track.id
-        mutableProgress.value = DownloadProgress(track.id, part.length(), track.size)
+        mutableProgress.value = DownloadProgress(track.id, existing, track.size)
         val result = try {
-            TrackDownloader(client, settings.settings.first().downloadSpeedKiB, meter::record).download(url, part) { bytes ->
-                mutableProgress.value = DownloadProgress(track.id, bytes, track.size)
-            }
+            val downloader = TrackDownloader(client, settings.settings.first().downloadSpeedKiB, meter::record)
+            // Cancel the current HTTP call only when no active collection still wants this track.
+            state.whileEligible(prefix, track.id) {
+                downloader.download(url, part) { bytes ->
+                    mutableProgress.value = DownloadProgress(track.id, bytes, track.size)
+                }
+            } ?: return Step.Recheck
         } finally {
             mutableProgress.value = null
         }
@@ -310,6 +352,7 @@ class OfflineRepository @Inject constructor(
 
     internal sealed interface Step {
         data class Handled(val trackId: String) : Step
+        data object Recheck : Step
         data object Done : Step
         data class Retry(val trackId: String, val status: Int?) : Step
         data object OutOfSpace : Step
@@ -366,12 +409,14 @@ class OfflineRepository @Inject constructor(
         withContext(Dispatchers.IO) {
             val keep = state.files.values.mapTo(mutableSetOf()) { it.fileName }
             plan.toDownload.mapTo(keep) { OfflinePaths.part(it.id) }
+            // A worker can finish a rename before Room publishes the new file row.
+            plan.toDownload.mapTo(keep) { OfflinePaths.audio(it) }
             keep += state.protectedFiles
             keep += storage.playlistPaths()
             storage.sweep(keep)
         }
         syncPlaylists(state)
-        schedule(plan.toDownload.mapTo(mutableSetOf()) { it.id }, state.wifiOnly)
+        if (state.namespace == namespace()) schedule(state.downloadIds, state.wifiOnly)
     }
 
     private suspend fun syncPlaylists(state: OfflineState) = withContext(Dispatchers.IO) {
@@ -399,14 +444,15 @@ class OfflineRepository @Inject constructor(
             scheduledIds = emptySet()
             return
         }
+        val previousIds = scheduledIds
+        scheduledIds = ids
         val policy = when {
             // On process restart, keep the worker that woke us up.
             scheduledWifiOnly == null -> ExistingWorkPolicy.KEEP
             wifiOnly != scheduledWifiOnly -> ExistingWorkPolicy.REPLACE
-            !scheduledIds.containsAll(ids) -> ExistingWorkPolicy.APPEND_OR_REPLACE
+            !previousIds.containsAll(ids) -> ExistingWorkPolicy.APPEND_OR_REPLACE
             else -> return
         }
-        scheduledIds = ids
         scheduledWifiOnly = wifiOnly
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)

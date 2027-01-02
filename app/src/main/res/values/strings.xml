@@ -309,6 +309,10 @@
     </plurals>
     <string name="downloads_status_missing">Not in the library anymore</string>
     <string name="downloads_options">Options for %1$s</string>
+    <string name="download_pause">Pause download</string>
+    <string name="download_resume">Resume download</string>
+    <string name="download_paused">Paused</string>
+    <string name="downloads_status_paused">Paused · %1$d of %2$d</string>
     <string name="downloads_remove">Remove from this phone</string>
     <string name="downloads_downloaded">Downloaded</string>
     <string name="playlist_progress">%1$d of %2$d downloaded</string>
@@ -368,6 +372,12 @@
     <string name="settings_devices">Devices</string>
     <string name="settings_ai">AI</string>
     <string name="settings_appearance">Appearance</string>
+    <string name="vehicle_mode">Vehicle mode</string>
+    <string name="vehicle_mode_summary">Show large artwork and playback buttons when you turn this device sideways.</string>
+    <string name="vehicle_exit">Exit vehicle mode</string>
+    <string name="vehicle_library">Play library</string>
+    <string name="vehicle_browse">Choose music</string>
+    <string name="vehicle_error">Playback unavailable</string>
     <string name="settings_library_start">Library opens on</string>
     <string name="settings_scale">App scale</string>
     <string name="settings_personal">Personal</string>

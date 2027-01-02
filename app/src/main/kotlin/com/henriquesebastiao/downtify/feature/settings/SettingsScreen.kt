@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.henriquesebastiao.downtify.feature.settings
 
 import android.content.Context
@@ -7,6 +9,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -28,6 +32,8 @@ import androidx.activity.compose.BackHandler
 import com.henriquesebastiao.downtify.core.data.settings.LibraryTab
 import com.henriquesebastiao.downtify.feature.library.label
 import com.henriquesebastiao.downtify.ui.common.PuffSheet
+import com.henriquesebastiao.downtify.ui.navigation.pageIn
+import com.henriquesebastiao.downtify.ui.navigation.pageOut
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -125,6 +131,7 @@ fun SettingsRoute(
             onNormalizationLevel = viewModel::setNormalizationLevel,
             onTheme = viewModel::setTheme,
             onAmoled = viewModel::setAmoled,
+            onVehicleMode = viewModel::setVehicleMode,
             onFont = viewModel::setFont,
             onBottomBar = viewModel::setBottomBar,
             onLibraryOrder = viewModel::setLibraryOrder,
@@ -175,6 +182,7 @@ data class SettingsActions(
     val onNormalizationLevel: (NormalizationLevel) -> Unit = {},
     val onTheme: (ThemeMode) -> Unit = {},
     val onAmoled: (Boolean) -> Unit = {},
+    val onVehicleMode: (Boolean) -> Unit = {},
     val onFont: (AppFont) -> Unit = {},
     val onBottomBar: (String) -> Unit = {},
     val onLibraryOrder: (List<LibraryTab>) -> Unit = {},
@@ -230,93 +238,25 @@ fun SettingsScreen(
     val back = { if (section != null) section = null else actions.onBack() }
     BackHandler(enabled = section != null, onBack = back)
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
-    if (dialog == SettingsDialog.BottomBar) {
-        BottomBarEditor(state.settings.bottomBar, actions.onBottomBar) { dialog = null }
-        return
+    val editor = when (dialog) {
+        SettingsDialog.BottomBar, SettingsDialog.Launcher, SettingsDialog.Studio -> dialog
+        else -> null
     }
-    if (dialog == SettingsDialog.Launcher) {
-        LauncherStudio(launcher, { launcher = it }) { dialog = null }
-        return
-    }
-    if (dialog == SettingsDialog.Studio) {
-        ThemeStudio(state.settings, actions.onLooks) { dialog = null }
-        return
-    }
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    SoundScaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            PageHeader(
-                title = stringResource(section ?: R.string.settings_title),
-                onBack = back,
-                backLabel = stringResource(R.string.action_back),
-                scrollBehavior = scrollBehavior,
-            )
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = editor,
+        transitionSpec = {
+            val returning = targetState == null
+            motion.pageIn(returning) togetherWith motion.pageOut(returning)
         },
-    ) { padding ->
-        androidx.compose.runtime.key(section) {
-            Column(
-                Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                Spacer(Modifier.height(Spacing.xs))
-                when (section) {
-                    null -> SettingsIndex(state, actions.onOpenAbout) { section = it }
-                    R.string.settings_updates -> {
-                        com.henriquesebastiao.downtify.updates.UpdateSettings()
-                        GroupedList(listOf(GroupedRow(
-                            title = stringResource(R.string.about_version_log),
-                            summary = stringResource(R.string.about_version_log_summary),
-                            icon = DowntifyIcons.History,
-                            action = RowAction.Click({ dialog = SettingsDialog.VersionLog }, DowntifyIcons.ChevronRight),
-                        )))
-                    }
-                    R.string.settings_account -> {
-                        AccountSection()
-                        GroupedList(listOf(GroupedRow(
-                            title = stringResource(R.string.settings_unpair),
-                            summary = stringResource(R.string.settings_unpair_body),
-                            icon = DowntifyIcons.Unpair,
-                            destructive = true,
-                            action = RowAction.Click({ dialog = SettingsDialog.Unpair }),
-                        )))
-                    }
-                    R.string.settings_devices -> DevicesSection(actions)
-                    R.string.settings_ai -> aiSettings()
-                    R.string.settings_playback -> {
-                        GroupedList(playbackRows(state, actions) { dialog = it })
-                        GroupedList(bufferRows(state, actions) { dialog = it })
-                    }
-                    R.string.settings_downloads -> GroupedList(downloadRows(state, actions) { dialog = it })
-                    R.string.settings_appearance -> GroupedList(appearanceRows(state, actions, launcher) { dialog = it })
-                    R.string.settings_server -> {
-                        ServerCard(state)
-                        GroupedList(listOf(GroupedRow(
-                            title = stringResource(R.string.settings_open_web),
-                            icon = DowntifyIcons.OpenInNew,
-                            action = RowAction.Click(actions.onOpenWeb, DowntifyIcons.ChevronRight),
-                        )))
-                        GroupTitle(stringResource(R.string.settings_advanced))
-                        GroupedList(
-                            listOf(
-                                GroupedRow(
-                                    title = stringResource(R.string.settings_client_certificate),
-                                    summary = state.clientCertificate ?: stringResource(R.string.settings_client_certificate_none),
-                                    summaryValues = listOfNotNull(state.clientCertificate),
-                                    icon = DowntifyIcons.Terms,
-                                    action = RowAction.Click({
-                                        if (state.clientCertificate != null) {
-                                            dialog = SettingsDialog.ClientCertificate
-                                        } else {
-                                            actions.onSelectClientCertificate()
-                                        }
-                                    }),
-                                ),
-                            ),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(Spacing.xl))
+        label = "Appearance editor",
+    ) { current ->
+        when (current) {
+            SettingsDialog.BottomBar -> BottomBarEditor(state.settings.bottomBar, actions.onBottomBar) { dialog = null }
+            SettingsDialog.Launcher -> LauncherStudio(launcher, { launcher = it }) { dialog = null }
+            SettingsDialog.Studio -> ThemeStudio(state.settings, actions.onLooks) { dialog = null }
+            else -> SettingsPages(state, actions, modifier, aiSettings, section, { section = it }, back, launcher) {
+                dialog = it
             }
         }
     }
@@ -443,6 +383,107 @@ fun SettingsScreen(
         )
 
         null -> Unit
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsPages(
+    state: SettingsUiState,
+    actions: SettingsActions,
+    modifier: Modifier,
+    aiSettings: @Composable () -> Unit,
+    section: Int?,
+    openSection: (Int) -> Unit,
+    back: () -> Unit,
+    launcher: LauncherStyle,
+    openDialog: (SettingsDialog) -> Unit,
+) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    SoundScaffold(
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            PageHeader(
+                title = stringResource(section ?: R.string.settings_title),
+                onBack = back,
+                backLabel = stringResource(R.string.action_back),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { padding ->
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = section,
+            transitionSpec = {
+                val returning = targetState == null
+                motion.pageIn(returning) togetherWith motion.pageOut(returning)
+            },
+            label = "Settings section",
+        ) { page ->
+            Column(
+                Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                Spacer(Modifier.height(Spacing.xs))
+                when (page) {
+                    null -> SettingsIndex(state, actions.onOpenAbout) { openSection(it) }
+                    R.string.settings_updates -> {
+                        com.henriquesebastiao.downtify.updates.UpdateSettings()
+                        GroupedList(listOf(GroupedRow(
+                            title = stringResource(R.string.about_version_log),
+                            summary = stringResource(R.string.about_version_log_summary),
+                            icon = DowntifyIcons.History,
+                            action = RowAction.Click({ openDialog(SettingsDialog.VersionLog) }, DowntifyIcons.ChevronRight),
+                        )))
+                    }
+                    R.string.settings_account -> {
+                        AccountSection()
+                        GroupedList(listOf(GroupedRow(
+                            title = stringResource(R.string.settings_unpair),
+                            summary = stringResource(R.string.settings_unpair_body),
+                            icon = DowntifyIcons.Unpair,
+                            destructive = true,
+                            action = RowAction.Click({ openDialog(SettingsDialog.Unpair) }),
+                        )))
+                    }
+                    R.string.settings_devices -> DevicesSection(actions)
+                    R.string.settings_ai -> aiSettings()
+                    R.string.settings_playback -> {
+                        GroupedList(playbackRows(state, actions) { openDialog(it) })
+                        GroupedList(bufferRows(state, actions) { openDialog(it) })
+                    }
+                    R.string.settings_downloads -> GroupedList(downloadRows(state, actions) { openDialog(it) })
+                    R.string.settings_appearance -> GroupedList(appearanceRows(state, actions, launcher) { openDialog(it) })
+                    R.string.settings_server -> {
+                        ServerCard(state)
+                        GroupedList(listOf(GroupedRow(
+                            title = stringResource(R.string.settings_open_web),
+                            icon = DowntifyIcons.OpenInNew,
+                            action = RowAction.Click(actions.onOpenWeb, DowntifyIcons.ChevronRight),
+                        )))
+                        GroupTitle(stringResource(R.string.settings_advanced))
+                        GroupedList(
+                            listOf(
+                                GroupedRow(
+                                    title = stringResource(R.string.settings_client_certificate),
+                                    summary = state.clientCertificate ?: stringResource(R.string.settings_client_certificate_none),
+                                    summaryValues = listOfNotNull(state.clientCertificate),
+                                    icon = DowntifyIcons.Terms,
+                                    action = RowAction.Click({
+                                        if (state.clientCertificate != null) {
+                                            openDialog(SettingsDialog.ClientCertificate)
+                                        } else {
+                                            actions.onSelectClientCertificate()
+                                        }
+                                    }),
+                                ),
+                            ),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Spacing.xl))
+            }
+        }
     }
 }
 
@@ -803,6 +844,14 @@ private fun appearanceRows(
             summary = stringResource(if (fixedCanvas) R.string.theme_studio_override else R.string.theme_studio_summary),
             icon = DowntifyIcons.Palette,
             action = RowAction.Click({ open(SettingsDialog.Studio) }, DowntifyIcons.ChevronRight),
+        ),
+    )
+    add(
+        GroupedRow(
+            title = stringResource(R.string.vehicle_mode),
+            summary = stringResource(R.string.vehicle_mode_summary),
+            icon = R.drawable.output_car,
+            action = RowAction.Toggle(state.settings.vehicleMode, actions.onVehicleMode),
         ),
     )
     add(GroupedRow(

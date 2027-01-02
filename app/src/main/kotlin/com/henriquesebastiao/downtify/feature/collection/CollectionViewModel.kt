@@ -55,8 +55,11 @@ data class CollectionOffline(
     /** Tracks of this collection with a copy on the phone (kept here or by another collection). */
     val downloadedIds: Set<String> = emptySet(),
     val speed: String? = null,
+    val paused: Boolean = false,
+    val overLimit: Int = 0,
 ) {
     val isComplete: Boolean get() = kept && total > 0 && downloaded == total
+    val canTogglePause: Boolean get() = kept && (paused || downloaded + overLimit < total)
 }
 
 /** An album, a playlist or Liked songs: a header and its tracks. */
@@ -156,6 +159,8 @@ class CollectionViewModel @Inject constructor(
             isCurrentContext = playing.context?.let { it.type == contextType && it.refId == refId } == true,
             offline = CollectionOffline(
                 kept = kept != null,
+                paused = kept?.collection?.paused == true,
+                overLimit = kept?.progress?.overLimit ?: 0,
                 downloaded = kept?.progress?.downloaded ?: 0,
                 total = kept?.progress?.total ?: 0,
                 downloadedIds =
@@ -186,6 +191,11 @@ class CollectionViewModel @Inject constructor(
 
     fun toggleLike(track: Track) {
         viewModelScope.launch { library.setLiked(track.id, track.id !in uiState.value.likedIds) }
+    }
+
+    fun togglePause() {
+        val paused = uiState.value.offline.paused
+        viewModelScope.launch { offline.setPaused(contextType, refId, !paused) }
     }
 
     /** Keeps this collection on the phone, or removes its copies. */

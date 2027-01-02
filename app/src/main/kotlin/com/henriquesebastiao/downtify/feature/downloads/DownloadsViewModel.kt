@@ -37,6 +37,7 @@ data class DownloadItem(
     val title: String,
     val coverTrackId: String?,
     val progress: OfflineProgress,
+    val paused: Boolean = false,
 )
 
 enum class DownloadsTab { Phone, Server }
@@ -133,7 +134,7 @@ class DownloadsViewModel @Inject constructor(
             activity = activity,
             // Newest first, like the design; downloads still go oldest first.
             items = state.collections.asReversed().map {
-                DownloadItem(it.collection.type, it.collection.refId, it.title, it.coverTrackId, it.progress)
+                DownloadItem(it.collection.type, it.collection.refId, it.title, it.coverTrackId, it.progress, it.collection.paused)
             },
         )
     }
@@ -146,6 +147,10 @@ class DownloadsViewModel @Inject constructor(
 
     fun selectTab(value: DownloadsTab) {
         savedState[KEY_TAB] = value.name
+    }
+
+    fun togglePause(item: DownloadItem) {
+        viewModelScope.launch { offline.setPaused(item.type, item.refId, !item.paused) }
     }
 
     fun remove(item: DownloadItem) {

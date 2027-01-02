@@ -6,11 +6,15 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,14 +44,22 @@ class TrackDownloader(
         part: OfflineTarget,
         onProgress: (Long) -> Unit,
         restarted: Boolean,
-    ): Result {
+    ): Result = coroutineScope {
         val from = part.length()
         val request = Request.Builder().url(url)
             .apply { if (from > 0) header("Range", "bytes=$from-") }
             .build()
         val call = client.newCall(request)
-        val cancel = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
-        return try {
+        // A completion handler would wait for the blocking read it needs to interrupt.
+        val owner = currentCoroutineContext()
+        val cancel = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!owner.isActive) call.cancel()
+            }
+        }
+        try {
             call.execute().use { response ->
                 when {
                     response.code == HTTP_NOT_FOUND || response.code == HTTP_GONE -> Result.Gone
@@ -69,7 +81,7 @@ class TrackDownloader(
             currentCoroutineContext().ensureActive()
             Result.Failed(null, e)
         } finally {
-            cancel?.dispose()
+            cancel.cancel()
         }
     }
 
@@ -79,7 +91,7 @@ class TrackDownloader(
     private suspend fun write(response: Response, part: OfflineTarget, from: Long, onProgress: (Long) -> Unit): Result {
         val body = response.body
         val expected = body.contentLength().takeIf { it >= 0 }?.let { it + from }
-        val written = part.outputStream(from > 0).use { out ->
+        val written = part.outputStream(from > 0).buffered(BUFFER_BYTES).use { out ->
             body.byteStream().use { input -> copy(input, out, from, onProgress) }
         }
         return if (expected != null && written != expected) {

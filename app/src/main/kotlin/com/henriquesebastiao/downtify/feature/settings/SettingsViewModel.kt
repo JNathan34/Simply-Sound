@@ -91,6 +91,7 @@ class SettingsViewModel @Inject constructor(
     fun setNormalizeVolume(value: Boolean) = launch { settings.setNormalizeVolume(value) }
     fun setNormalizationLevel(value: NormalizationLevel) = launch { settings.setNormalizationLevel(value) }
     fun setTheme(value: ThemeMode) = launch { settings.setTheme(value) }
+    fun setVehicleMode(value: Boolean) = launch { settings.setVehicleMode(value) }
     fun setAmoled(value: Boolean) = launch { settings.setAmoled(value) }
     fun setFont(value: AppFont) = launch { settings.setFont(value) }
     fun setBottomBar(value: String) = launch { settings.setBottomBar(value) }

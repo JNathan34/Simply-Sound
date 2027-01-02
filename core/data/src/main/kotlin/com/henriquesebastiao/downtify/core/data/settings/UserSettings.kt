@@ -75,6 +75,8 @@ data class UserSettings(
     val notificationControls: NotificationControls = NotificationControls(),
     val swipeToQueue: Boolean = false,
     val mixAudio: Boolean = false,
+    /** Landscape controls are a preference for this device and its mount. */
+    val vehicleMode: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_OFFLINE_LIMIT = 10_000_000_000L

@@ -1,6 +1,13 @@
 package com.henriquesebastiao.downtify.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -29,6 +36,7 @@ internal fun ScreenSnackbarHost(state: SnackbarHostState, modifier: Modifier = M
 }
 
 /** Screens can scroll behind the dock. Messages share one queue above all playback surfaces. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlaybackScaffold(
     layoutType: NavigationSuiteType,
@@ -60,10 +68,15 @@ internal fun PlaybackScaffold(
                     val insets = if (stacked) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier
                     Box(Modifier.fillMaxSize().then(insets)) { content() }
                 }
-                if (showMini) {
+                val motion = MaterialTheme.motionScheme
+                AnimatedVisibility(
+                    visible = showMini,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
+                    exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
+                ) {
                     Box(
-                        Modifier.align(Alignment.BottomCenter)
-                            .onSizeChanged { miniHeight = it.height }
+                        Modifier.onSizeChanged { miniHeight = it.height }
                             .then(if (stacked) Modifier.navigationBarsPadding() else Modifier),
                     ) { mini() }
                 }

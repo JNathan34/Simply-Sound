@@ -29,6 +29,17 @@ class AppearanceSettingsTest {
     }
 
     @Test
+    fun vehicleModeIsOptInAndSurvivesReopeningAndThemeChanges() = runTest {
+        val repository = SettingsRepository(store)
+        assertEquals(false, repository.settings.first().vehicleMode)
+        repository.setVehicleMode(true)
+        repository.setTheme(ThemeMode.Light)
+        assertTrue(SettingsRepository(store).settings.first().vehicleMode)
+        repository.setVehicleMode(false)
+        assertEquals(false, SettingsRepository(store).settings.first().vehicleMode)
+    }
+
+    @Test
     fun notificationButtonsSwapAndBothCanBeHidden() = runTest {
         val repository = SettingsRepository(store)
         val defaults = repository.settings.first().notificationControls

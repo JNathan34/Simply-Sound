@@ -53,6 +53,16 @@ internal data class VersionEntry(
 // Bundle the notes with the APK so the log works offline and only covers shipped changes.
 internal val versionLog = listOf(
     VersionEntry(
+        "0.11.69", "Vehicle mode",
+        added = "Turn on Vehicle mode in Appearance for big artwork and one-tap controls in landscape. Turn upright or tap Close to return.",
+        improved = "Pages, settings, lyrics and the queue glide into place with the same motion as the mini player.",
+    ),
+    VersionEntry(
+        "0.11.68", "Faster offline downloads",
+        added = "Pause and resume albums, playlists and Liked Songs from the progress ring or Downloads. Partial files stay on your phone.",
+        improved = "Downloads write in blocks and avoid scanning your entire offline library after every song.",
+    ),
+    VersionEntry(
         "0.11.67", "Smoother lyrics",
         improved = "The glow glides across each word and absorbs small playback timing corrections while keeping the original word timings.",
     ),

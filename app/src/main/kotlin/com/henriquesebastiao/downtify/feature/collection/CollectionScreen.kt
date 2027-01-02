@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -132,7 +133,7 @@ fun CollectionRoute(
     PlaylistSheets(state, viewModel.tools, inJam, jam = {
         if (!inJam && (!state.isCurrentContext || !state.isPlaying)) viewModel.playOrPause()
         onJam()
-    }, download = download)
+    }, download = download, togglePause = viewModel::togglePause)
     CollectionScreen(
         state = state.copy(offline = state.offline.copy(
             speed = transfer?.takeIf { current -> state.tracks.any { it.id == current.trackId } }?.speed,
@@ -142,7 +143,7 @@ fun CollectionRoute(
         onPlay = viewModel::play,
         onPlayOrPause = viewModel::playOrPause,
         onCycleMode = viewModel::cycleMode,
-        onToggleOffline = download,
+        onToggleOffline = if (!local && state.offline.canTogglePause) viewModel::togglePause else download,
         trackActions = TrackActions(
             onAddToPlaylist = viewModel.editor::pick,
             onToggleLike = viewModel::toggleLike,
@@ -422,6 +423,8 @@ private fun Actions(
         val offline = state.offline
         val description = when {
             !offline.kept -> stringResource(R.string.collection_download)
+            offline.paused -> stringResource(R.string.download_resume)
+            offline.canTogglePause -> stringResource(R.string.download_pause)
             offline.isComplete -> stringResource(R.string.collection_on_phone)
             else -> stringResource(R.string.collection_downloading, offline.downloaded, offline.total)
         }
@@ -429,8 +432,13 @@ private fun Actions(
         if (local) IconButton(onClick = onToggleOffline) {
             Icon(painterResource(DowntifyIcons.Add), "Manage local files")
         } else IconButton(onClick = onToggleOffline, enabled = state.tracks.isNotEmpty() || offline.kept) {
-            Box(contentAlignment = Alignment.Center) {
-                val pending = offline.kept && !offline.isComplete
+            val status = when {
+                offline.paused -> stringResource(R.string.downloads_status_paused, offline.downloaded, offline.total)
+                offline.canTogglePause -> stringResource(R.string.collection_downloading, offline.downloaded, offline.total)
+                else -> null
+            }
+            Box(Modifier.semantics { if (status != null) stateDescription = status }, contentAlignment = Alignment.Center) {
+                val pending = offline.canTogglePause
                 if (pending) {
                     val progress = androidx.compose.animation.core.animateFloatAsState(
                         targetValue = (offline.downloaded.toFloat() / offline.total.coerceAtLeast(1)).coerceIn(0f, 1f),
@@ -448,16 +456,22 @@ private fun Actions(
                     )
                 }
                 Icon(
-                    painterResource(if (offline.isComplete) DowntifyIcons.CheckCircle else DowntifyIcons.Downloads),
+                    painterResource(when {
+                        offline.paused -> DowntifyIcons.Play
+                        pending -> DowntifyIcons.Pause
+                        offline.isComplete -> DowntifyIcons.CheckCircle
+                        else -> DowntifyIcons.Downloads
+                    }),
                     description, modifier = Modifier.size(if (pending) 20.dp else 22.dp),
                     tint = if (offline.kept) scheme.primary else scheme.onPrimaryContainer,
                 )
             }
         }
-        if (offline.kept && !offline.isComplete) {
+        if (offline.kept && (!offline.isComplete || offline.paused)) {
             Column(Modifier.widthIn(max = 78.dp)) {
                 Text("${offline.downloaded}/${offline.total}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                offline.speed?.let {
+                val detail = if (offline.paused) stringResource(R.string.download_paused) else offline.speed
+                detail?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = scheme.primary, maxLines = 2)
                 }
             }

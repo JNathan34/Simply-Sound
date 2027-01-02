@@ -79,6 +79,7 @@ class SettingsRepository @Inject constructor(
             notificationControls = readNotificationControls(prefs),
             theme = enumOr(prefs[THEME], defaults.theme),
             amoled = prefs[AMOLED] ?: defaults.amoled,
+            vehicleMode = prefs[VEHICLE_MODE] ?: defaults.vehicleMode,
             font = AppFont.of(prefs[FONT]),
             // Retain the compact preference from older clients without forcing their palette.
             appScale = prefs[APP_SCALE]?.toIntOrNull()?.coerceIn(75, 125)
@@ -137,6 +138,10 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setTheme(value: ThemeMode) {
         change { it[THEME] = value.name }
+    }
+
+    suspend fun setVehicleMode(value: Boolean) {
+        store.edit { it[VEHICLE_MODE] = value }
     }
 
     suspend fun setAmoled(value: Boolean) {
@@ -253,6 +258,7 @@ class SettingsRepository @Inject constructor(
         val NOTIFICATION_RIGHT = stringPreferencesKey("notification_right")
         val THEME = stringPreferencesKey("theme")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val VEHICLE_MODE = booleanPreferencesKey("vehicle_mode")
         val AMOLED = booleanPreferencesKey("amoled")
         val FONT = stringPreferencesKey("font")
         val APP_SCALE = stringPreferencesKey("app_scale")

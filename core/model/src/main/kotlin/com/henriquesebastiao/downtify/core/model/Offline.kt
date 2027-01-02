@@ -12,6 +12,7 @@ data class OfflineCollection(
     val refId: String,
     /** Unix millis. Older collections download first and keep their place when space runs out. */
     val addedAt: Long,
+    val paused: Boolean = false,
 ) {
     val key: String get() = keyOf(type, refId)
 

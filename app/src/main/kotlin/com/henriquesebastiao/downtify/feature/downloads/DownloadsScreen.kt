@@ -108,6 +108,7 @@ fun DownloadsRoute(
         state = state.copy(speed = transfer?.speed),
         onOpen = onOpen,
         onRemove = viewModel::remove,
+        onTogglePause = viewModel::togglePause,
         onTab = viewModel::selectTab,
         library = library,
         syncStatus = syncStatus,
@@ -140,6 +141,7 @@ fun DownloadsScreen(
     onArtist: (String) -> Unit = {},
     onTab: (DownloadsTab) -> Unit = {},
     onRetry: (Set<String>) -> Unit = {},
+    onTogglePause: (DownloadItem) -> Unit = {},
     onBack: () -> Unit = {},
 ) {
     var selectedId by rememberSaveable(state.tab) { mutableStateOf<String?>(null) }
@@ -180,7 +182,8 @@ fun DownloadsScreen(
             } else {
                 item(key = "header") { SectionTitle(stringResource(R.string.downloads_on_phone)) }
                 items(collections, key = { "${it.type}:${it.refId}" }) { item ->
-                    DownloadRow(item, state, onOpen = { onOpen(item) }, onRemove = { onRemove(item) })
+                    DownloadRow(item, state, onOpen = { onOpen(item) }, onRemove = { onRemove(item) },
+                        onTogglePause = { onTogglePause(item) })
                 }
             }
             if (state.serverSummary.active > 0) {
@@ -455,17 +458,23 @@ private fun StorageCard(state: DownloadsUiState, modifier: Modifier = Modifier, 
 /** An album, playlist or Liked songs kept here: its status whole, its download as a wavy bar. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DownloadRow(item: DownloadItem, state: DownloadsUiState, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun DownloadRow(
+    item: DownloadItem,
+    state: DownloadsUiState,
+    onOpen: () -> Unit,
+    onRemove: () -> Unit,
+    onTogglePause: () -> Unit,
+) {
     val title = if (item.type == PlaybackContextType.Liked) stringResource(R.string.liked_songs) else item.title
     val link = coverLink("download:${item.type}:${item.refId}", onOpen)
     val p = item.progress
-    val inProgress = p.total > 0 && !p.isComplete && p.overLimit == 0
+    val inProgress = p.downloaded + p.overLimit < p.total
     MediaListItem(
         title = title,
         subtitle = statusText(item, state),
         compact = true,
         shape = MaterialTheme.shapes.large,
-        subtitleLines = 2,
+        subtitleLines = if (inProgress || item.paused) 4 else 2,
         onClick = link.open,
         leading = {
             Artwork(
@@ -495,7 +504,7 @@ private fun DownloadRow(item: DownloadItem, state: DownloadsUiState, onOpen: () 
         extra = if (inProgress) {
             {
                 // The wave means work under way: waiting for Wi-Fi or a connection, the bar lies flat.
-                val moving = state.activity == DownloadActivity.Downloading
+                val moving = !item.paused && state.activity == DownloadActivity.Downloading
                 LinearWavyProgressIndicator(
                     progress = { p.downloaded.toFloat() / p.total },
                     amplitude = { if (moving) WavyProgressIndicatorDefaults.indicatorAmplitude(it) else 0f },
@@ -505,7 +514,19 @@ private fun DownloadRow(item: DownloadItem, state: DownloadsUiState, onOpen: () 
         } else {
             null
         },
-        trailing = { RowMenu(title, onRemove) },
+        trailing = {
+            if (inProgress || item.paused) {
+                IconButton(onClick = onTogglePause) {
+                    Icon(
+                        painterResource(if (item.paused) DowntifyIcons.Play else DowntifyIcons.Pause),
+                        stringResource(if (item.paused) R.string.download_resume else R.string.download_pause),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            RowMenu(title, onRemove)
+        },
         modifier = Modifier.padding(horizontal = Spacing.screen),
     )
 }
@@ -540,6 +561,7 @@ private const val TRACK_ALPHA = 0.18f
 private fun statusText(item: DownloadItem, state: DownloadsUiState): String {
     val p = item.progress
     return when {
+        item.paused -> stringResource(R.string.downloads_status_paused, p.downloaded, p.total)
         p.total == 0 -> stringResource(R.string.downloads_status_missing)
 
         p.overLimit > 0 -> pluralStringResource(

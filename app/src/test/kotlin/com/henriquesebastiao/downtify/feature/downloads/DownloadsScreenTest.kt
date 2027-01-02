@@ -114,6 +114,33 @@ class DownloadsScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi", sdk = [34])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pauseAndResumePreserveProgressAndRemoveIsStillAvailable() {
+        val current = mutableStateOf(playlist)
+        var removed = false
+        compose.setContent {
+            DowntifyTheme {
+                DownloadsScreen(state(listOf(current.value, album)), {}, { removed = true },
+                    onTogglePause = { current.value = it.copy(paused = !it.paused) })
+            }
+        }
+        compose.onNodeWithContentDescription("Pause download").performClick()
+        compose.onNodeWithText("Paused · 4 of 6").assertIsDisplayed()
+        System.getenv("SOUND_PREVIEWS")?.let { dir ->
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            File(dir, "downloads-paused.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        compose.onNodeWithContentDescription("Resume download").performClick()
+        compose.onNodeWithText("Downloading 4 of 6 · waiting for Wi-Fi").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Pause download").performClick()
+        assertEquals(false, removed)
+        compose.onNodeWithContentDescription("Options for Deep Focus").performClick()
+        compose.onNodeWithText("Remove from this phone").performClick()
+        assertTrue(removed)
+    }
+
+    @Test
     fun removesACollection() {
         var removed: DownloadItem? = null
         compose.setContent {

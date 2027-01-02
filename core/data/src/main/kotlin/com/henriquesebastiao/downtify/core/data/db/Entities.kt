@@ -111,10 +111,11 @@ data class OfflineCollectionEntity(
     val type: String,
     val refId: String,
     val addedAt: Long,
+    @ColumnInfo(defaultValue = "0") val paused: Boolean = false,
 ) {
     fun toModel(): OfflineCollection? {
         val type = PlaybackContextType.entries.firstOrNull { it.name == type } ?: return null
-        return OfflineCollection(type, refId, addedAt)
+        return OfflineCollection(type, refId, addedAt, paused)
     }
 }
 

@@ -130,6 +130,9 @@ interface OfflineDao {
     @Upsert
     suspend fun upsertCollection(entity: OfflineCollectionEntity)
 
+    @Query("UPDATE offline_collections SET paused = :paused WHERE `key` = :key")
+    suspend fun setPaused(key: String, paused: Boolean)
+
     @Query("DELETE FROM offline_collections WHERE `key` = :key")
     suspend fun deleteCollection(key: String)
 

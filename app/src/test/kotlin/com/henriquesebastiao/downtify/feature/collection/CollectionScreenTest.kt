@@ -74,13 +74,15 @@ class CollectionScreenTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun offlineRingFollowsSavedSongsAndClearsAtCompletion() {
         val count = androidx.compose.runtime.mutableIntStateOf(0)
+        val paused = androidx.compose.runtime.mutableStateOf(false)
         val songs = List(10) { album.tracks[it % album.tracks.size].copy(id = "offline-$it") }
         val list = Playlist("Night Mix", false, "", songs.map { it.id })
         compose.setContent {
             DowntifyTheme {
                 CollectionScreen(
                     state.copy(kind = CollectionKind.Playlist, title = list.name, playlist = list, tracks = songs,
-                        offline = CollectionOffline(true, count.intValue, 10, speed = "2.35 MB/s")),
+                        offline = CollectionOffline(true, count.intValue, 10, speed = "2.35 MB/s", paused = paused.value)),
+                    onToggleOffline = { paused.value = !paused.value },
                     onBack = {}, onArtist = {}, onPlay = {}, onPlayOrPause = {}, onCycleMode = {},
                 )
             }
@@ -88,7 +90,14 @@ class CollectionScreenTest {
         for (n in listOf(0, 6, 10)) {
             compose.runOnIdle { count.intValue = n }
             compose.waitForIdle()
-            val label = if (n == 10) "On this phone" else "Downloading $n of 10"
+            val label = if (n == 10) "On this phone" else "Pause download"
+            if (n == 6) {
+                compose.onNodeWithContentDescription(label).performClick()
+                compose.onNodeWithText("Paused").assertIsDisplayed()
+                compose.onNodeWithText("2.35 MB/s").assertDoesNotExist()
+                compose.onNodeWithText("6/10").assertIsDisplayed()
+                compose.onNodeWithContentDescription("Resume download").performClick()
+            }
             compose.onNodeWithContentDescription(label).assertIsDisplayed()
             if (n < 10) compose.onNodeWithText("$n/10").assertIsDisplayed()
             else compose.onNodeWithText("10/10").assertDoesNotExist()

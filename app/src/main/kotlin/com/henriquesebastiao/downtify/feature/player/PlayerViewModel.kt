@@ -139,6 +139,11 @@ class PlayerViewModel @Inject constructor(
         .flatMapLatest { id -> id?.let(library::lyricsOffset) ?: flowOf(0L) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0L)
 
+    fun playLibrary() {
+        val tracks = snapshot.value?.tracks ?: return
+        if (!state.value.hasMedia) player.play(tracks, null, PlaybackContext(PlaybackContextType.Songs, "", ""))
+    }
+
     fun togglePlayPause() = player.togglePlayPause()
     fun next() = player.next()
     fun previousTrack() = player.previousTrack()
